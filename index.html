@@ -123,13 +123,6 @@ async function notes(box){
       const pic=el("input",{type:"file",accept:"image/*"},el("label",{textContent:"صورة بعد التنفيذ"},s));
       pic.onchange=async()=>{say("بيرفع...");set({after_path:await upload(n.site,pic.files[0]),status:1})};
     }
-    if(role==="manager")el("button",{textContent:"امسح الملاحظة والصور",onclick:async()=>{
-  if(!confirm("تمسح الملاحظة وصورها نهائيًا؟"))return;
-  ok(await db.storage.from("photos").remove([n.before_path,n.after_path].filter(Boolean)));
-  const r=ok(await db.from("notes").delete().eq("id",n.id).select());
-  if(!r.length)return say("شغّل كود المسح في Supabase الأول.");
-  show(notes);
-}},s);
     if(role==="manager")el("button",{textContent:"امسح الملاحظة والصور",style:"background:#b3261e;color:#fff",onclick:async()=>{
       if(!confirm("تمسح الملاحظة وصورها نهائيًا؟"))return;
       const gone=ok(await db.storage.from("photos").remove([n.before_path,n.after_path].filter(Boolean)));
