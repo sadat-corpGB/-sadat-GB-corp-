@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>نظافة السادات</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.6 Tahoma,Arial,sans-serif;max-width:600px;margin:auto;padding:14px}
+input,button,select{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:4px 0;border-radius:8px;border:1px solid #8a97a3}
+button{background:#14557b;color:#fff;border:0}
+nav{display:flex;gap:8px}
+section{border:1px solid #8a97a3;border-radius:10px;padding:10px;margin:10px 0}
+img{max-width:100%}
+</style>
+</head>
+<body>
+<h1>نظافة السادات</h1>
+<p id="msg" role="status"></p>
+<main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient("https://ydhgkxayhvkavsdjboek.supabase.co","sb_publishable_ZxWRE4kMRotUNouUS58wkA_HI7esLcT");
+const zones=["المصنع","الميناء","الجمارك"],need=[[30,9,2],[2,1,0]];
+const app=document.getElementById("app");
+let role,page;
+const say=t=>document.getElementById("msg").textContent=t||"";
+const el=(tag,props,parent=app)=>{const e=Object.assign(document.createElement(tag),props);parent.append(e);return e};
+const ok=r=>{if(r.error){say("حصلت مشكلة: "+r.error.message);throw r.error}return r.data};
+const mine=i=>role==="manager"||(role==="factory"&&i===0)||(role==="port"&&i>0);
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function login(){
+  app.textContent="";
+  const m=el("input",{type:"email",placeholder:"الإيميل"}),p=el("input",{type:"password",placeholder:"الباسورد"});
+  el("button",{textContent:"دخول",onclick:async()=>{
+    const r=await db.auth.signInWithPassword({email:m.value.trim(),password:p.value});
+    r.error?say("الإيميل أو الباسورد غلط، أو مفيش إنترنت."):start();
+  }});
+}
+async function start(){
+  say();
+  const {data}=await db.auth.getSession();
+  if(!data.session)return login();
+  const me=ok(await db.from("profiles").select("role").maybeSingle());
+  if(!me){app.textContent="";say("الحساب ده لسه ملوش صلاحية. كلم المدير.");return out()}
+  role=me.role;show(attendance);
+}
+function out(){el("button",{textContent:"خروج",onclick:async()=>{await db.auth.signOut();start()}})}
+async function show(p){
+  page=p;app.textContent="";say();
+  const nav=el("nav",{});
+  [["الحضور",attendance],["الملاحظات",notes],...(role==="manager"||role==="viewer"?[["الشهر",month]]:[])].forEach(([t,f])=>el("button",{textContent:t,onclick:()=>show(f)},nav));
+  const box=el("div",{});
+  await p(box);
+  if(page===p&&box.isConnected)out();
+}
+async function attendance(box){
+  const day=el("input",{type:"date",value:today()},box),list=el("div",{},box);
+  const load=async()=>{
+    const d=day.value,rows=ok(await db.from("attendance").select("*").eq("day",d));
+    if(d!==day.value)return;
+    list.textContent="";
+    zones.forEach((z,i)=>{
+      if(!mine(i)&&role!=="viewer")return;
+      const row=rows.find(r=>r.site===i)||{},s=el("section",{},list);
+      el("h2",{textContent:z},s);
+      const input=(label,v)=>el("input",{type:"number",min:0,inputMode:"numeric",value:v??"",disabled:!mine(i)},el("label",{textContent:label},s));
+      const w=input("العمال (المطلوب "+need[0][i]+")",row.workers),u=input("المشرفين (المطلوب "+need[1][i]+")",row.supers);
+      if(mine(i))el("button",{textContent:"حفظ",onclick:async()=>{
+        if(w.value===""||u.value==="")return say("اكتب العددين الأول.");
+        ok(await db.from("attendance").upsert({day:d,site:i,workers:+w.value,supers:+u.value}));
+        say("اتحفظ: "+z);
+      }},s);
+    });
+  };
+  day.onchange=load;await load();
+}
+async function upload(site,file){
+  const img=await createImageBitmap(file),k=Math.min(1,1024/Math.max(img.width,img.height));
+  const c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.7));
+  const path=site+"/"+Date.now()+"-"+Math.random().toString(36).slice(2)+".jpg";
+  ok(await db.storage.from("photos").upload(path,blob,{contentType:"image/jpeg"}));
+  return path;
+}
+async function notes(box){
+  if(role==="manager"){
+    const f=el("section",{},box),where=el("select",{},f);
+    zones.forEach((z,i)=>where.add(new Option(z,i)));
+    const text=el("input",{placeholder:"المطلوب ومكانه بالظبط"},f);
+    const pic=el("input",{type:"file",accept:"image/*"},f);
+    const send=el("button",{textContent:"ابعت",onclick:async()=>{
+      if(!pic.files[0])return say("صوّر المكان الأول.");
+      send.disabled=true;say("بيبعت...");
+      try{
+        const path=await upload(+where.value,pic.files[0]);
+        ok(await db.from("notes").insert({site:+where.value,body:text.value,before_path:path}));
+        await show(notes);
+      }finally{send.disabled=false}
+    }},f);
+  }
+  el("button",{textContent:"تحديث",onclick:()=>show(notes)},box);
+  const rows=ok(await db.from("notes").select("*").order("id",{ascending:false}).limit(30));
+  for(const n of rows){
+    const s=el("section",{},box);
+    el("strong",{textContent:zones[n.site]+": "+["مطلوب تنفيذها","مستنية اعتماد","اتقفلت"][n.status]},s);
+    el("p",{textContent:n.body},s);
+    for(const [path,label] of [[n.before_path,"قبل"],[n.after_path,"بعد"]]){
+      if(!path)continue;
+      el("div",{textContent:label},s);
+      const image=el("img",{alt:label},s);
+      db.storage.from("photos").createSignedUrl(path,3600).then(r=>{if(r.data)image.src=r.data.signedUrl});
+    }
+    const set=async v=>{const r=ok(await db.from("notes").update(v).eq("id",n.id).select());if(r.length)show(notes)};
+    if(mine(n.site)&&role!=="manager"&&n.status===0){
+      const pic=el("input",{type:"file",accept:"image/*"},el("label",{textContent:"صورة بعد التنفيذ"},s));
+      pic.onchange=async()=>{say("بيرفع...");set({after_path:await upload(n.site,pic.files[0]),status:1})};
+    }
+    if(role==="manager"&&n.status===1){
+      el("button",{textContent:"اعتمد",onclick:()=>set({status:2})},s);
+      el("button",{textContent:"رجّعها",onclick:()=>set({status:0,after_path:null})},s);
+    }
+  }
+}
+async function month(box){
+  const pick=el("input",{type:"month",value:today().slice(0,7)},box),list=el("div",{},box);
+  const load=async()=>{
+    const [y,m]=pick.value.split("-").map(Number);
+    const rows=ok(await db.from("attendance").select("*").gte("day",pick.value+"-01").lte("day",pick.value+"-"+new Date(y,m,0).getDate()));
+    list.textContent="";
+    zones.forEach((z,i)=>{
+      const s=el("section",{},list),r=rows.filter(x=>x.site===i);
+      el("strong",{textContent:z+" (أيام مسجلة: "+r.length+")"},s);
+      [["العمال","workers",need[0][i]],["المشرفين","supers",need[1][i]]].forEach(([t,k,n])=>{
+        if(n)el("p",{textContent:t+": المطلوب للشهر "+n*26+"، الحضور "+r.reduce((a,x)=>a+x[k],0)+"، العجز "+r.reduce((a,x)=>a+Math.max(0,n-x[k]),0)},s);
+      });
+    });
+  };
+  pick.onchange=load;await load();
+}
+start();
+</script>
+</body>
+</html>
