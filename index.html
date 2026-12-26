@@ -6,13 +6,18 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>نظافة السادات</title>
 <style>
-:root{color-scheme:light dark}
-body{font:17px/1.6 Tahoma,Arial,sans-serif;max-width:600px;margin:auto;padding:14px}
-input,button,select{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:4px 0;border-radius:8px;border:1px solid #8a97a3}
-button{background:#14557b;color:#fff;border:0}
-nav{display:flex;gap:8px}
-section{border:1px solid #8a97a3;border-radius:10px;padding:10px;margin:10px 0}
-img{max-width:100%}
+:root{color-scheme:light dark;--bg:#eef2f5;--card:#fff;--ink:#14222e;--line:#d3dbe2;--main:#0f5e85;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0d141a;--card:#17222c;--ink:#e9eff4;--line:#2c3b47;--main:#3d9fd0;--on:#06141d}}
+*{box-sizing:border-box}
+body{font:16px/1.5 Tahoma,Arial,sans-serif;max-width:600px;margin:auto;padding:12px;background:var(--bg);color:var(--ink)}
+h1{font-size:1.25rem;background:var(--main);color:var(--on);padding:12px;border-radius:12px;margin:0 0 10px;text-align:center}
+h2{font-size:1.1rem;margin:0 0 6px;border-inline-start:4px solid #f2b705;padding-inline-start:8px}
+input,button,select{font:inherit;width:100%;padding:10px;margin:4px 0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input[type=date],input[type=month]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%}
+button{background:var(--main);color:var(--on);border:0;font-weight:bold}
+nav{display:flex;gap:6px;position:sticky;top:0;background:var(--bg);padding:4px 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+img{max-width:100%;border-radius:10px}
 </style>
 </head>
 <body>
