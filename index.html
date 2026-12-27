@@ -55,7 +55,7 @@ function out(){el("button",{textContent:"خروج",onclick:async()=>{await db.au
 async function show(p){
   page=p;app.textContent="";say();
   const nav=el("nav",{});
-  [["الحضور",attendance],["الملاحظات",notes],...(role==="manager"||role==="viewer"?[["الشهر",month]]:[])].forEach(([t,f])=>el("button",{textContent:t,onclick:()=>show(f)},nav));
+  [["الحضور",attendance],["الملاحظات",notes],["المياه",water],...(role==="manager"||role==="viewer"?[["الشهر",month]]:[])].forEach(([t,f])=>el("button",{textContent:t,onclick:()=>show(f)},nav));
   const box=el("div",{});
   await p(box);
   if(page===p&&box.isConnected)out();
@@ -147,6 +147,50 @@ async function month(box){
       el("strong",{textContent:z+" (أيام مسجلة: "+r.length+")"},s);
       [["العمال","workers",need[0][i]],["المشرفين","supers",need[1][i]]].forEach(([t,k,n])=>{
         if(n)el("p",{textContent:t+": المطلوب للشهر "+n*26+"، الحضور "+r.reduce((a,x)=>a+x[k],0)+"، العجز "+r.reduce((a,x)=>a+Math.max(0,n-x[k]),0)},s);
+      });
+    });
+  };
+  pick.onchange=load;await load();
+}
+async function water(box){
+  const stores=["مخزن المصنع","مخزن الميناء والجمارك"];
+  const pick=el("input",{type:"month",value:today().slice(0,7)},box),list=el("div",{},box);
+  const load=async()=>{
+    const month=pick.value;let rows=[];
+    for(let from=0;;from+=1000){
+      const part=ok(await db.from("water").select("*").order("day").order("id").range(from,from+999));
+      rows=rows.concat(part);if(part.length<1000)break;
+    }
+    if(month!==pick.value)return;
+    list.textContent="";
+    stores.forEach((name,i)=>{
+      const can=role==="manager"||(role==="factory"&&i===0)||(role==="port"&&i===1);
+      if(!can&&role!=="viewer")return;
+      const s=el("section",{},list),all=rows.filter(x=>x.store===i);
+      const total=(a,kind)=>a.filter(x=>x.kind===kind).reduce((t,x)=>t+x.qty,0);
+      const now=all.filter(x=>x.day.startsWith(month)),before=all.filter(x=>x.day<month+"-01");
+      const open=total(before,"in")-total(before,"out"),inn=total(now,"in"),out=total(now,"out");
+      el("h2",{textContent:name},s);
+      el("p",{textContent:"المتاح حاليًا: "+(total(all,"in")-total(all,"out"))},s);
+      el("p",{textContent:"رصيد أول الشهر: "+open+" | الداخل: "+inn+" | المسحوب: "+out+" | المتبقي آخر الشهر: "+(open+inn-out)},s);
+      if(can){
+        const day=el("input",{type:"date",value:today(),ariaLabel:"التاريخ"},s);
+        const qty=el("input",{type:"number",min:1,inputMode:"numeric",placeholder:"عدد القوارير"},s);
+        const add=(kind,label)=>{const b=el("button",{textContent:label,onclick:async()=>{
+          const n=Number(qty.value);
+          if(!Number.isInteger(n)||n<1||!day.value)return say("اكتب العدد والتاريخ.");
+          b.disabled=true;
+          try{ok(await db.from("water").insert({store:i,day:day.value,kind,qty:n}));await load();say("اتسجل.")}finally{b.disabled=false}
+        }},s)};
+        add("out","سجل سحب");
+        if(role==="manager")add("in","أضف للمخزون");
+      }
+      now.slice().reverse().forEach(x=>{
+        el("p",{textContent:x.day+": "+(x.kind==="in"?"داخل ":"مسحوب ")+x.qty},s);
+        if(role==="manager")el("button",{textContent:"امسح الحركة دي",onclick:async()=>{
+          if(!confirm("تمسح الحركة دي؟"))return;
+          ok(await db.from("water").delete().eq("id",x.id));await load();
+        }},s);
       });
     });
   };
