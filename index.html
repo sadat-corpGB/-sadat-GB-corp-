@@ -142,13 +142,36 @@ async function month(box){
   const load=async()=>{
     const [y,m]=pick.value.split("-").map(Number);
     const rows=ok(await db.from("attendance").select("*").gte("day",pick.value+"-01").lte("day",pick.value+"-"+new Date(y,m,0).getDate()));
+    const ex=ok(await db.from("extras").select("*").gte("day",pick.value+"-01").lte("day",pick.value+"-"+new Date(y,m,0).getDate()));
+    let w=[];
+    for(let from=0;;from+=1000){
+      const part=ok(await db.from("water").select("store,day,kind,qty").lte("day",pick.value+"-"+new Date(y,m,0).getDate()).order("id").range(from,from+999));
+      w=w.concat(part);if(part.length<1000)break;
+    }
     list.textContent="";
+    const rent=a=>a.filter(x=>x.kind==="rent").reduce((t,x)=>t+x.workers,0);
+    const late=a=>a.filter(x=>x.kind==="ot").reduce((t,x)=>t+x.workers,0);
+    el("h2",{textContent:"ملخص شهر "+new Date(y,m-1,1).toLocaleDateString("ar-EG",{month:"long",year:"numeric"})},list);
+    const sum=el("section",{},list);
+    el("p",{textContent:"حضور العمالة (يوميات): "+rows.reduce((t,x)=>t+x.workers,0)},sum);
+    el("p",{textContent:"العمالة المؤجرة (يوميات): "+rent(ex)},sum);
+    el("p",{textContent:"السهرات (عدد العمال): "+late(ex)},sum);
+    ["مخزن المصنع","مخزن الميناء والجمارك"].forEach((name,i)=>{
+      const all=w.filter(x=>x.store===i),before=all.filter(x=>x.day<pick.value+"-01"),now=all.filter(x=>x.day>=pick.value+"-01");
+      const total=(a,kind)=>a.filter(x=>x.kind===kind).reduce((t,x)=>t+x.qty,0);
+      const open=total(before,"in")-total(before,"out"),inn=total(now,"in"),out=total(now,"out");
+      el("h2",{textContent:name},sum);
+      el("p",{textContent:"أول الشهر: "+open+" | الداخل: "+inn+" | المسحوب: "+out+" | المتبقي: "+(open+inn-out)},sum);
+    });
     zones.forEach((z,i)=>{
       const s=el("section",{},list),r=rows.filter(x=>x.site===i);
       el("strong",{textContent:z+" (أيام مسجلة: "+r.length+")"},s);
       [["العمال","workers",need[0][i]],["المشرفين","supers",need[1][i]]].forEach(([t,k,n])=>{
         if(n)el("p",{textContent:t+": المطلوب للشهر "+n*26+"، الحضور "+r.reduce((a,x)=>a+x[k],0)+"، العجز "+r.reduce((a,x)=>a+Math.max(0,n-x[k]),0)},s);
       });
+      const e=ex.filter(x=>x.site===i);
+      el("p",{textContent:"العمالة المؤجرة: "+rent(e)+" يومية"},s);
+      el("p",{textContent:"السهرات: "+late(e)+" عامل"},s);
     });
   };
   pick.onchange=load;await load();
@@ -234,20 +257,18 @@ const overtime=box=>extras(box,"ot");
 async function extras(box,kind){
   const ot=kind==="ot";
   el("h2",{textContent:ot?"السهرات":"العمالة المؤجرة"},box);
-  let where,day,count,hours,note;
+  let where,day,count;
   if(role!=="viewer"){
     const f=el("section",{},box);
     day=el("input",{type:"date",value:today(),ariaLabel:"التاريخ"},f);
     where=el("select",{ariaLabel:"المكان"},f);
     zones.forEach((z,i)=>{if(mine(i))where.add(new Option(z,i))});
     count=el("input",{type:"number",min:1,inputMode:"numeric",placeholder:"عدد العمال"},f);
-    if(ot)hours=el("input",{type:"number",min:0.5,step:0.5,inputMode:"decimal",placeholder:"عدد الساعات لكل عامل"},f);
-    note=el("input",{placeholder:ot?"سبب السهرة":"نوع الشغل"},f);
     const b=el("button",{textContent:"حفظ",onclick:async()=>{
-      const n=Number(count.value),h=ot?Number(hours.value):null;
-      if(!day.value||!Number.isInteger(n)||n<1||(ot&&!(h>0)))return say("كمّل التاريخ والأعداد.");
+      const n=Number(count.value);
+      if(!day.value||!Number.isInteger(n)||n<1)return say("كمّل التاريخ والأعداد.");
       b.disabled=true;
-      try{ok(await db.from("extras").insert({kind,day:day.value,site:+where.value,workers:n,hours:h,note:note.value}));count.value="";note.value="";if(ot)hours.value="";await load();say("اتحفظ.")}finally{b.disabled=false}
+      try{ok(await db.from("extras").insert({kind,day:day.value,site:+where.value,workers:n}));count.value="";await load();say("اتحفظ.")}finally{b.disabled=false}
     }},f);
   }
   const pick=el("input",{type:"month",value:today().slice(0,7),ariaLabel:"الشهر"},box),list=el("div",{},box);
@@ -260,9 +281,9 @@ async function extras(box,kind){
       if(!mine(i)&&role!=="viewer")return;
       const s=el("section",{},list),a=rows.filter(x=>x.site===i);
       el("h2",{textContent:z},s);
-      el("p",{textContent:ot?"إجمالي ساعات الشهر: "+a.reduce((t,x)=>t+x.workers*Number(x.hours),0):"إجمالي يوميات الشهر: "+a.reduce((t,x)=>t+x.workers,0)},s);
+      el("p",{textContent:(ot?"إجمالي عمال السهرات في الشهر: ":"إجمالي يوميات الشهر: ")+a.reduce((t,x)=>t+x.workers,0)},s);
       a.forEach(x=>{
-        el("p",{textContent:x.day+": "+x.workers+" عامل"+(ot?" × "+x.hours+" ساعة":"")+(x.note?" - "+x.note:"")},s);
+        el("p",{textContent:x.day+": "+x.workers+" عامل"},s);
         if(role==="manager")el("button",{textContent:"امسح",onclick:async()=>{
           if(!confirm("تمسح التسجيل ده؟"))return;
           ok(await db.from("extras").delete().eq("id",x.id));await load();
