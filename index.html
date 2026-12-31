@@ -30,7 +30,8 @@ nav button{font-size:.85rem;padding:8px 2px;margin:0}
 const db=supabase.createClient("https://ydhgkxayhvkavsdjboek.supabase.co","sb_publishable_ZxWRE4kMRotUNouUS58wkA_HI7esLcT");
 const zones=["المصنع","الميناء","الجمارك"],need=[[30,9,2],[2,1,0]];
 const app=document.getElementById("app");
-let role,page;
+let role,page,backup=false;
+const cover=i=>backup&&i>0;
 const say=t=>document.getElementById("msg").textContent=t||"";
 const el=(tag,props,parent=app)=>{const e=Object.assign(document.createElement(tag),props);parent.append(e);return e};
 const ok=r=>{if(r.error){say("حصلت مشكلة: "+r.error.message);throw r.error}return r.data};
@@ -50,7 +51,7 @@ async function start(){
   if(!data.session)return login();
   const me=ok(await db.from("profiles").select("role").maybeSingle());
   if(!me){app.textContent="";say("الحساب ده لسه ملوش صلاحية. كلم المدير.");return out()}
-  role=me.role;show(attendance);
+  role=me.role;backup=data.session.user.email==="hamda@gb.com";show(attendance);
 }
 function out(){el("button",{textContent:"خروج",onclick:async()=>{await db.auth.signOut();start()}})}
 async function show(p){
@@ -68,14 +69,17 @@ async function attendance(box){
     if(d!==day.value)return;
     list.textContent="";
     zones.forEach((z,i)=>{
-      if(!mine(i)&&role!=="viewer")return;
-      const row=rows.find(r=>r.site===i)||{},s=el("section",{},list);
+      if(!mine(i)&&!cover(i)&&role!=="viewer")return;
+      const found=rows.find(r=>r.site===i),row=found||{},s=el("section",{},list);
+      const can=mine(i)||(cover(i)&&!found);
       el("h2",{textContent:z},s);
-      const input=(label,v)=>el("input",{type:"number",min:0,inputMode:"numeric",value:v??"",disabled:!mine(i)},el("label",{textContent:label},s));
+      const input=(label,v)=>el("input",{type:"number",min:0,inputMode:"numeric",value:v??"",disabled:!can},el("label",{textContent:label},s));
       const w=input("العمال (المطلوب "+need[0][i]+")",row.workers),u=input("المشرفين (المطلوب "+need[1][i]+")",row.supers);
-      if(mine(i))el("button",{textContent:"حفظ",onclick:async()=>{
+      if(can)el("button",{textContent:"حفظ",onclick:async()=>{
         if(w.value===""||u.value==="")return say("اكتب العددين الأول.");
-        ok(await db.from("attendance").upsert({day:d,site:i,workers:+w.value,supers:+u.value}));
+        const v={day:d,site:i,workers:+w.value,supers:+u.value};
+        ok(await(mine(i)?db.from("attendance").upsert(v):db.from("attendance").insert(v)));
+        if(!mine(i))await load();
         say("اتحفظ: "+z);
       }},s);
     });
@@ -262,7 +266,7 @@ async function extras(box,kind){
     const f=el("section",{},box);
     day=el("input",{type:"date",value:today(),ariaLabel:"التاريخ"},f);
     where=el("select",{ariaLabel:"المكان"},f);
-    zones.forEach((z,i)=>{if(mine(i))where.add(new Option(z,i))});
+    zones.forEach((z,i)=>{if(mine(i)||cover(i))where.add(new Option(z,i))});
     count=el("input",{type:"number",min:1,inputMode:"numeric",placeholder:"عدد العمال"},f);
     const b=el("button",{textContent:"حفظ",onclick:async()=>{
       const n=Number(count.value);
@@ -278,7 +282,7 @@ async function extras(box,kind){
     if(month!==pick.value)return;
     list.textContent="";
     zones.forEach((z,i)=>{
-      if(!mine(i)&&role!=="viewer")return;
+      if(!mine(i)&&!cover(i)&&role!=="viewer")return;
       const s=el("section",{},list),a=rows.filter(x=>x.site===i);
       el("h2",{textContent:z},s);
       el("p",{textContent:(ot?"إجمالي عمال السهرات في الشهر: ":"إجمالي يوميات الشهر: ")+a.reduce((t,x)=>t+x.workers,0)},s);
