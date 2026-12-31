@@ -200,13 +200,31 @@ async function water(box){
         }
         if(role==="manager")add("in","أضف للمخزون");
       }
-      now.slice().reverse().forEach(x=>{
-        el("p",{textContent:x.day+": "+(x.kind==="in"?"داخل ":"مسحوب ")+x.qty},s);
-        if(role==="manager")el("button",{textContent:"امسح الحركة دي",onclick:async()=>{
-          if(!confirm("تمسح الحركة دي؟"))return;
-          ok(await db.from("water").delete().eq("id",x.id));await load();
+      if(role==="manager"){
+        const zero=el("button",{textContent:"صفّر المخزون",style:"background:#b3261e;color:#fff",onclick:async()=>{
+          if(!confirm("تصفّر "+name+"؟"))return;
+          zero.disabled=true;
+          try{
+            const cur=ok(await db.from("water").select("kind,qty").eq("store",i)).reduce((t,x)=>t+(x.kind==="in"?x.qty:-x.qty),0);
+            if(cur>0)ok(await db.from("water").insert({store:i,day:today(),kind:"out",qty:cur}));
+            await load();say("المخزون بقى صفر.");
+          }finally{zero.disabled=false}
         }},s);
-      });
+      }
+      const d=el("input",{type:"date"},el("label",{textContent:"اعرض حركات يوم:"},s)),moves=el("div",{},s);
+      d.onchange=()=>{
+        moves.textContent="";
+        if(!d.value)return;
+        const found=all.filter(x=>x.day===d.value);
+        if(!found.length)el("p",{textContent:"مفيش حركات في اليوم ده."},moves);
+        found.forEach(x=>{
+          const line=el("p",{textContent:(x.kind==="in"?"داخل ":"مسحوب ")+x.qty+" "},moves);
+          if(role==="manager")el("button",{textContent:"امسح",style:"width:auto;padding:4px 14px;margin-inline-start:12px",onclick:async()=>{
+            if(!confirm("تمسح الحركة دي؟"))return;
+            ok(await db.from("water").delete().eq("id",x.id));await load();
+          }},line);
+        });
+      };
     });
   };
   pick.onchange=load;await load();
